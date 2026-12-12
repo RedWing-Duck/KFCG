@@ -48,9 +48,10 @@ linear `g`, automatically. Exact comparisons of that kind cannot fail
 unless the code is broken, and this repository labels them honestly as
 **construction/integrator sanity checks**. The tests that carry weight are
 the ones that can fail: the Monte Carlo realisations, the exhibited flip,
-the nonlinear functionals, and the negative control.
+the nonlinear functionals, the negative control, and a measured-noise
+stress test.
 
-## The five tests
+## The six tests
 
 - **Test A — the lemma by construction + certified worst case + Monte
   Carlo** (`kfcg/exp_a.py`, `kfcg/certify.py`). θ2 is white noise
@@ -112,6 +113,24 @@ the nonlinear functionals, and the negative control.
   the channels apart — the characterisation fails exactly where the
   hypothesis is dropped. (Nothing is claimed about garbling (iv) here.)
 
+- **Test F — measured-noise delay stress test** (`kfcg/exp_f.py`).
+  **A measured-noise stress test, not a proof of the theorem.** Real
+  recorded sensor noise — one gyroscope axis of a stationary Samsung
+  Odyssey+ headset (Monado SLAM Datasets, sequence `MOC13_imustatic`,
+  CC BY 4.0) — is added to a simulated scalar OU signal with known
+  truth, and the same noisy observations are replayed at 0, 1, 5 and
+  20 samples of added delay. Each delayed stream is manufactured from
+  the previous one without looking ahead, a causal garbling by
+  construction; one fixed steady-state Kalman filter, designed for the
+  nominal white-noise model and never re-tuned, is scored against the
+  truth over the same held-out span for every delay. The recorded
+  noise is strongly coloured (lag-1 autocorrelation ≈ −0.72, power
+  concentrated near 400 Hz) — that is the point of the stress test.
+  Proposition 7.11's mechanism predicts the filtering error grows
+  strictly with the delay; see RESULTS.md for what the measured noise
+  did. The data trace is not in the repository; fetch it with
+  `python3 -m kfcg.fetch_monado` (see `data/DATA-CARD.md`).
+
 ## Running
 
 ```
@@ -119,6 +138,11 @@ python3 run_all.py            # computes everything, writes results.json,
                               # regenerates RESULTS.md, prints a summary
 python -m pytest tests/ -q    # the assertions
 ```
+
+Test F needs its measured-noise trace, which is not committed:
+`python3 -m kfcg.fetch_monado` downloads it (~50 MB, by range-request
+prefix extraction; see `data/DATA-CARD.md`). Without it, Test F is
+skipped and Tests A–E are unaffected.
 
 Dependencies: numpy, scipy (pytest for the tests) — see `pyproject.toml`.
 `RESULTS.md` is generated from `results.json` by `run_all.py`; its numbers
@@ -130,6 +154,9 @@ establish.
 
 Fix package from a review by Claude (Dec 11, 2026); every checkable claim
 in the review was verified by reproduction before adoption.
+
+Test F design from John Holder's directives (drafted with ChatGPT at
+his direction, Dec 11, 2026).
 
 ## License
 
