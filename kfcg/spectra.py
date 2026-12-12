@@ -13,7 +13,7 @@ Conventions (Holder 2026, Final-1.1, Chapter 7):
 """
 
 import numpy as np
-from scipy.integrate import quad
+from scipy.integrate import quad, trapezoid
 
 LAM = 1.0
 VAR_S = 1.0
@@ -133,4 +133,4 @@ def smoothing_error_trapz(ghat, S_theta, wmax=60.0, n=240001):
     w = np.linspace(0.0, wmax, n)
     gv = ghat(w)
     integrand = np.real(gv * np.conj(gv)) * h_of(S_theta)(w)
-    return 2.0 * np.trapz(integrand, w) / (2.0 * np.pi)
+    return 2.0 * trapezoid(integrand, w) / (2.0 * np.pi)
