@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kfcg"
+version = "0.2.0"
+description = "KFCG -- Kalman Filter Causal Garbling: numerical and certified tests of Lemma 7.6a and Theorem 7.6 (Holder 2026, Chapter 7)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "AGPL-3.0" }
+dependencies = [
+    "numpy",
+    "scipy",
+]
+
+[project.optional-dependencies]
+test = [
+    "pytest",
+]
+
+[tool.setuptools]
+packages = ["kfcg"]
