@@ -253,6 +253,79 @@ Paired differences against d = 0 (SE over 10 s blocks of the held-out span):
 
 ---
 
+## Test G — measured-noise delay stress test, extended
+
+**This is a measured-noise stress test, not a proof of the theorem.** Test G extends Test F along the lines its own fence named: all three gyro axes of the same recording and segment, a finer delay ladder d ∈ {0, 1, 2, 3, 5, 8, 13, 21} samples, a split-half consistency check on the y axis, and a comparison of the empirical MSE(d) curve's *shape* against Proposition 7.11's white-noise delay law. The protocol per axis is Test F's, unchanged: same signal construction and seed, same fixed nominal filter, never re-tuned per axis or per delay; each axis's noise is scaled to unit variance, which is what makes the one nominal model the right design for all three.
+
+**Noise character by axis** *(measured, before any filtering)* — the three axes of one IMU are three different noises. The y axis is Test F's tone-dominated outlier; x and z carry ~50x less variance, are only weakly coloured, and spread their power broadly:
+
+| axis | variance (rad/s)² | std (rad/s) | lag-1 | peak (Hz) | 300–450 Hz share |
+|---|---|---|---|---|---|
+| x | 4.778793e-06 | 0.00219 | -0.215 | 468 | 37.3% |
+| y | 2.375280e-04 | 0.01541 | -0.722 | 400 | 96.8% |
+| z | 4.119723e-06 | 0.00203 | -0.046 | 234 | 25.2% |
+
+The x and z traces come from `kfcg/fetch_monado_axes.py`, which re-downloads the same archive prefix, re-extracts the y column with the same parser, and verifies it **bit-for-bit** against Test F's saved trace before writing anything (it matched exactly, all 1,500,000 samples). As a second cross-check, Test G's y-axis MSEs at the delays it shares with Test F (d = 0, 1, 5) reproduce Test F's to the last digit.
+
+**Held-out MSE by axis** *(measured noise, simulated signal)*:
+
+| axis | d = 0 | d = 1 | d = 2 | d = 3 | d = 5 | d = 8 | d = 13 | d = 21 |
+|---|---|---|---|---|---|---|---|---|
+| x | 0.037236 | 0.039154 | 0.041072 | 0.042989 | 0.046816 | 0.052543 | 0.062054 | 0.077123 |
+| y | 0.022518 | 0.024420 | 0.026324 | 0.028220 | 0.032012 | 0.037682 | 0.047096 | 0.062089 |
+| z | 0.037878 | 0.039784 | 0.041688 | 0.043585 | 0.047368 | 0.053043 | 0.062487 | 0.077451 |
+
+Paired differences against d = 0 (SE over 10 s blocks of the held-out span):
+
+| axis | d | MSE(d) − MSE(0) | ± SE | margin (SE) |
+|---|---|---|---|---|
+| x | 1 | +0.001918 | 0.000020 | 98 |
+| x | 2 | +0.003836 | 0.000038 | 100 |
+| x | 3 | +0.005753 | 0.000058 | 99 |
+| x | 5 | +0.009580 | 0.000098 | 98 |
+| x | 8 | +0.015306 | 0.000163 | 94 |
+| x | 13 | +0.024817 | 0.000275 | 90 |
+| x | 21 | +0.039887 | 0.000467 | 85 |
+| y | 1 | +0.001902 | 0.000015 | 123 |
+| y | 2 | +0.003807 | 0.000030 | 126 |
+| y | 3 | +0.005702 | 0.000046 | 123 |
+| y | 5 | +0.009495 | 0.000080 | 119 |
+| y | 8 | +0.015165 | 0.000135 | 112 |
+| y | 13 | +0.024578 | 0.000236 | 104 |
+| y | 21 | +0.039572 | 0.000420 | 94 |
+| z | 1 | +0.001906 | 0.000019 | 98 |
+| z | 2 | +0.003810 | 0.000040 | 94 |
+| z | 3 | +0.005707 | 0.000062 | 92 |
+| z | 5 | +0.009491 | 0.000105 | 90 |
+| z | 8 | +0.015165 | 0.000170 | 89 |
+| z | 13 | +0.024609 | 0.000282 | 87 |
+| z | 21 | +0.039574 | 0.000476 | 83 |
+
+**Split-half consistency check (y axis).** The same runs scored on the *first* half of the span (samples 0–749,999) instead of the held-out second half — a consistency check on the same recording, not an independent replication:
+
+| span | d = 0 | d = 1 | d = 2 | d = 3 | d = 5 | d = 8 | d = 13 | d = 21 |
+|---|---|---|---|---|---|---|---|---|
+| first half | 0.023075 | 0.025003 | 0.026930 | 0.028852 | 0.032694 | 0.038449 | 0.048025 | 0.063336 |
+| second half | 0.022518 | 0.024420 | 0.026324 | 0.028220 | 0.032012 | 0.037682 | 0.047096 | 0.062089 |
+
+The strict ordering holds on the first half too, at every step, with every paired difference decisive (smallest margin 100 SE). The first-half levels sit slightly above the second-half ones, as they should: that span carries the filter's start-up transient and a different stretch of the same noise.
+
+**Shape comparison against Proposition 7.11.** The thesis's delay law for *white* noise, `P(d) = F − exp(−2λd)(F − σ⋆²)`, is monotone increasing and concave: its per-step increments shrink geometrically as the curve saturates toward F. Evaluated at the known parameters (λ = 1, F = 1, σ⋆² = the nominal filter's 0.042786) over this ladder, the law's increments shrink only slightly — its saturation timescale 1/(2λ) is 500 samples, far beyond d = 21 — so on 0–21 ms the law itself predicts near-linear growth. The formula is **not fitted** to the measured-noise curves; only shapes are compared:
+
+| axis | monotone | first incr./step | last incr./step | last/first | law last/first |
+|---|---|---|---|---|---|
+| x | yes | 0.001918 | 0.001884 | 0.982 | 0.968 |
+| y | yes | 0.001902 | 0.001874 | 0.985 | 0.968 |
+| z | yes | 0.001906 | 0.001871 | 0.981 | 0.968 |
+
+**Where the shapes agree**: every axis's curve is monotone increasing, and every axis's per-step increments decline gently across the ladder (last/first ratios 0.982, 0.985, 0.981) — concave in the law's direction, and near-linear at this scale exactly as the law is near-linear at this scale. **Where they depart**: the measured decline is gentler than the law's (last/first 0.968), and it is strictly step-by-step on z only — on the other axis/axes the increments wobble at the 1e-6 level rather than shrinking at every step. The levels also differ, as Test F's anchor already showed: the measured d = 0 errors sit below the law's P(0) = σ⋆², because coloured noise of equal variance is easier for this filter than the white noise of the law. Shape is what was compared; the level gap is the colouring, and no parameter was fitted to close it.
+
+**Outcome**: the held-out MSE is **strictly increasing** in d on all three axes, at every step of the finer ladder, and every paired difference is decisive against block variability (smallest margin 83 SE). The one-axis result of Test F was not a property of the tone-dominated y channel: the two quiet, broadband, weakly coloured axes obey the same ordering through the same untuned filter.
+
+**Fence**: three axes, but still one sensor, one recording, one segment; the signal is simulated; the filter is one fixed nominal design; the split-half check shares the recording, so it is consistency, not replication. A measured-noise stress test, not a proof of Theorem 7.6 or Proposition 7.11.
+
+---
+
 ## What this does not establish
 
 - **Instance-level evidence only.** Lemma 7.6a is a universal statement — for *every* square-integrable Z, *every* garbling, *every* channel pair. Tests A–E exercise finitely many instances. Agreement across all of them is evidence, not a proof.
@@ -262,6 +335,7 @@ Paired differences against d = 0 (SE over 10 s blocks of the held-out span):
 - **The proof-level check of 7.6a is separate, and already exists:** DarkSnail's independent referee pass (2026-12-09) verified Lemma 7.6a and Theorem 7.6 (iv)⇒(ii) line by line and found them mathematically sound. Nothing here replaces or repeats that check; this repository probes the *behaviour* of the statements in computable cases, including the causal filtering use (Test C) that a proof audit of the lemma alone does not exercise.
 - **Context from the thesis itself:** its verification register records a Monte Carlo garbling check for Theorem 7.2 (Task 11), and states that Lemma 7.6a postdated the thesis's own referee pass. Test C Part 1 is in that sense a second, independent numerical look at the filtering consequence; Tests A, B, D and E are, to our knowledge, the first numerical exercises of the lemma, of the spectral step, and of the hypothesis boundary respectively.
 - **Test F's scope is one sensor, one axis, one filter.** The noise is a single recorded gyroscope channel from a single stationary recording; the signal is simulated; the filter is one fixed nominal design that is never re-tuned. Its delay ordering is a stress-test outcome on that data, labelled as such in its section — a different sensor, axis or noise colour could behave differently, and none of it bears on the truth of the theorem, which is what the referee pass above is for.
+- **Test G widens the axes, not the world.** All three gyro axes of the same recording obey the delay ordering, and the y ordering survives a split-half check — but it is still one sensor, one stationary recording, one segment, one simulated signal, and one fixed filter, and the split-half check is consistency within that recording, not an independent replication. The shape comparison to Proposition 7.11 is qualitative and parameter-free by design: nothing was fitted to the measured-noise curves, so nothing about the law's constants is claimed from them.
 
 ---
 
