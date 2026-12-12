@@ -1,4 +1,4 @@
-"""Pytest suite for KFCG: every prediction of Tests A-F asserted here.
+"""Pytest suite for KFCG: every prediction of Tests A-G asserted here.
 
 run_all.py only computes, prints, and regenerates RESULTS.md; all
 assertions live in this file.
@@ -7,7 +7,7 @@ assertions live in this file.
 import numpy as np
 import pytest
 
-from kfcg import exp_a, exp_b, exp_c, exp_d, exp_e, exp_f
+from kfcg import exp_a, exp_b, exp_c, exp_d, exp_e, exp_f, exp_g
 from kfcg.spectra import (
     Ss,
     white,
@@ -51,6 +51,16 @@ def res_f():
     except FileNotFoundError:
         pytest.skip("Monado data not fetched "
                     "(python3 -m kfcg.fetch_monado)")
+
+
+@pytest.fixture(scope="module")
+def res_g():
+    try:
+        return exp_g.run_test_g()
+    except FileNotFoundError:
+        pytest.skip("Monado axis data not fetched "
+                    "(python3 -m kfcg.fetch_monado + "
+                    "python3 -m kfcg.fetch_monado_axes)")
 
 
 # ------------------------------- spectra -----------------------------------
@@ -317,3 +327,99 @@ def test_f_sanity_anchor(res_f):
     # It is NOT asserted against the nominal anchor: the recorded noise
     # is coloured, so a gap (in either direction) is expected.
     assert 0.0 < res_f["mse_list"][0] < 1.0
+
+
+# ------------------------------- Test G ------------------------------------
+
+def test_g_noise_character_by_axis(res_g):
+    """The three axes are reported separately and are genuinely
+    different noises: y is Test F's tone-dominated channel (lag-1
+    about -0.72, >90% of power in 300-450 Hz), while x and z are
+    ~50x quieter, weakly coloured, and broadband (measured lag-1
+    -0.21 / -0.05; 300-450 Hz shares 0.37 / 0.25)."""
+    axes = res_g["axes"]
+    for ax in ("x", "y", "z"):
+        d = axes[ax]["data"]
+        assert d["n_samples"] == 1_500_000
+        assert d["variance"] > 0.0
+        # alpha really does scale this axis's noise to unit variance
+        assert abs(axes[ax]["alpha"] ** 2 * d["variance"] - 1.0) < 1e-12
+    y, x, z = axes["y"]["data"], axes["x"]["data"], axes["z"]["data"]
+    assert y["lag1"] < -0.1
+    assert y["band_fractions"]["300-450 Hz"] > 0.9
+    for d in (x, z):
+        assert abs(d["lag1"]) < 0.3
+        assert d["band_fractions"]["300-450 Hz"] < 0.5
+        assert d["variance"] < y["variance"] / 10.0
+
+
+def test_g_delay_ordering_all_axes(res_g):
+    """The finer ladder on every axis: held-out MSE strictly
+    increasing across d = 0, 1, 2, 3, 5, 8, 13, 21, every paired
+    difference decisive against 10 s block variability (measured
+    margins exceed 80 SE; asserted at 5 SE, as in Test F)."""
+    assert res_g["all_axes_strictly_increasing"]
+    for ax in ("x", "y", "z"):
+        entry = res_g["axes"][ax]
+        vals = entry["mse_list"]
+        assert entry["strictly_increasing"], ax
+        assert all(v2 > v1 for v1, v2 in zip(vals, vals[1:])), ax
+        for p in entry["paired"]:
+            assert p["diff"] > 5.0 * p["se"], (ax, p)
+        assert 0.0 < vals[0] < 1.0, ax
+
+
+def test_g_y_reproduces_test_f(res_g, res_f):
+    """Same signal construction, same seed, same filter: Test G's
+    y-axis MSEs at the delays shared with Test F (0, 1, 5) reproduce
+    Test F's exactly.  (d = 20 is Test F's alone; Test G's ladder
+    ends at 21.)"""
+    for d in (0, 1, 5):
+        assert abs(res_g["axes"]["y"]["mse"][str(d)]
+                   - res_f["mse"][str(d)]) <= 1e-12, d
+
+
+def test_g_split_half_y(res_g):
+    """Split-half consistency check (same recording, not an
+    independent replication): the strict delay ordering also holds
+    on the first half of the span, paired differences decisive
+    (measured margins exceed 100 SE; asserted at 5 SE)."""
+    fh = res_g["axes"]["y"]["first_half"]
+    assert res_g["y_first_half_strictly_increasing"]
+    assert fh["strictly_increasing"]
+    vals = fh["mse_list"]
+    assert all(v2 > v1 for v1, v2 in zip(vals, vals[1:]))
+    for p in fh["paired"]:
+        assert p["diff"] > 5.0 * p["se"], p
+
+
+def test_g_shape_vs_prop_711(res_g):
+    """Qualitative shape comparison only -- nothing is fitted.  On
+    every axis the empirical curve is monotone, its per-step
+    increments are all positive, and they decline gently overall
+    (measured last/first ratios 0.98-0.99), in the same direction
+    as, but gentler than, the white-noise law's own decline over
+    this ladder (0.968): at 0-21 ms both are near-linear, the law's
+    saturation timescale being 500 samples."""
+    for ax in ("x", "y", "z"):
+        sh = res_g["axes"][ax]["shape"]
+        assert sh["monotone"], ax
+        assert all(v > 0.0 for v in sh["emp_increments_per_step"]), ax
+        assert 0.9 < sh["emp_last_over_first"] < 1.0, ax
+        assert 0.9 < sh["law_last_over_first"] < 1.0, ax
+        assert sh["emp_last_over_first"] > sh["law_last_over_first"], ax
+
+
+def test_g_reproducibility():
+    """Same seed, same data -> the same MSEs on every axis, to 1e-12."""
+    try:
+        r1 = exp_g.run_test_g()
+        r2 = exp_g.run_test_g()
+    except FileNotFoundError:
+        pytest.skip("Monado axis data not fetched "
+                    "(python3 -m kfcg.fetch_monado + "
+                    "python3 -m kfcg.fetch_monado_axes)")
+    for ax in ("x", "y", "z"):
+        for v1, v2 in zip(r1["axes"][ax]["mse_list"],
+                          r2["axes"][ax]["mse_list"]):
+            assert abs(v1 - v2) <= 1e-12, ax
