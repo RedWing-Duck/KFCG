@@ -1,0 +1,5 @@
+# Test F's measured-noise trace is a local data file (12 MB), fetched by
+# `python3 -m kfcg.fetch_monado`; see data/DATA-CARD.md. Never commit it.
+data/*.npy
+__pycache__/
+.pytest_cache/
