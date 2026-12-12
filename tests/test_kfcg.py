@@ -1,4 +1,4 @@
-"""Pytest suite for KFCG: every prediction of Tests A-E asserted here.
+"""Pytest suite for KFCG: every prediction of Tests A-F asserted here.
 
 run_all.py only computes, prints, and regenerates RESULTS.md; all
 assertions live in this file.
@@ -7,7 +7,7 @@ assertions live in this file.
 import numpy as np
 import pytest
 
-from kfcg import exp_a, exp_b, exp_c, exp_d, exp_e
+from kfcg import exp_a, exp_b, exp_c, exp_d, exp_e, exp_f
 from kfcg.spectra import (
     Ss,
     white,
@@ -42,6 +42,15 @@ def res_d():
 @pytest.fixture(scope="module")
 def res_e():
     return exp_e.run_test_e()
+
+
+@pytest.fixture(scope="module")
+def res_f():
+    try:
+        return exp_f.run_test_f()
+    except FileNotFoundError:
+        pytest.skip("Monado data not fetched "
+                    "(python3 -m kfcg.fetch_monado)")
 
 
 # ------------------------------- spectra -----------------------------------
@@ -258,3 +267,53 @@ def test_e_condition_ii_fails(res_e):
     # by direct evaluation, while every error above stays ordered.
     assert res_e["min_S1_minus_S2_on_band"] == pytest.approx(-0.25)
     assert res_e["min_S1_minus_S2_on_band"] < 0.0
+
+
+# ------------------------------- Test F ------------------------------------
+
+def test_f_noise_is_coloured(res_f):
+    """The recorded noise is reported honestly and is not white: its
+    lag-1 autocorrelation is far from 0 (measured: about -0.72) and its
+    power is concentrated in the 300-450 Hz tone band."""
+    d = res_f["data"]
+    assert d["lag1"] != 0.0
+    assert d["lag1"] < -0.1
+    assert abs(d["lag1"]) > 0.1
+    assert d["band_fractions"]["300-450 Hz"] > 0.9
+    assert d["n_samples"] >= 200_000
+
+
+def test_f_delay_ordering(res_f):
+    """Proposition 7.11's mechanism on measured noise: the held-out MSE
+    is strictly increasing across d = 0, 1, 5, 20 samples, and every
+    paired difference is decisive against 10 s block variability
+    (measured margins exceed 100 SE; asserted at 5 SE)."""
+    vals = res_f["mse_list"]
+    assert res_f["strictly_increasing"]
+    assert all(v2 > v1 for v1, v2 in zip(vals, vals[1:]))
+    for p in res_f["paired"]:
+        assert p["diff"] > 5.0 * p["se"], p
+
+
+def test_f_reproducibility():
+    """Same seed, same data -> the same MSEs, to 1e-12."""
+    try:
+        r1 = exp_f.run_test_f()
+        r2 = exp_f.run_test_f()
+    except FileNotFoundError:
+        pytest.skip("Monado data not fetched "
+                    "(python3 -m kfcg.fetch_monado)")
+    for v1, v2 in zip(r1["mse_list"], r2["mse_list"]):
+        assert abs(v1 - v2) <= 1e-12
+
+
+def test_f_sanity_anchor(res_f):
+    flt = res_f["filter"]
+    assert 0.0 < flt["nominal_P"] < 1.0
+    assert 0.0 < flt["gain_K"] < 1.0
+    # alpha really does scale the recorded noise to unit variance
+    assert abs(res_f["alpha"] ** 2 * res_f["data"]["variance"] - 1.0) < 1e-12
+    # measured d = 0 error: finite, positive, below the signal variance.
+    # It is NOT asserted against the nominal anchor: the recorded noise
+    # is coloured, so a gap (in either direction) is expected.
+    assert 0.0 < res_f["mse_list"][0] < 1.0
