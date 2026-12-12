@@ -22,10 +22,15 @@ Tests:
        signal, replayed at increasing causal delays and scored against
        the known truth.  A measured-noise stress test, not a proof of
        the theorem.
+  G -- Test F extended: all three gyro axes, a finer delay ladder,
+       a split-half consistency check on the y axis, and a qualitative
+       shape comparison against Proposition 7.11's white-noise delay
+       law (nothing fitted).  Also a measured-noise stress test, not
+       a proof of the theorem.
 """
 
-from . import spectra, certify, exp_a, exp_b, exp_c, exp_d, exp_e, exp_f  # noqa: F401
+from . import spectra, certify, exp_a, exp_b, exp_c, exp_d, exp_e, exp_f, exp_g  # noqa: F401
 
 __all__ = ["spectra", "certify", "exp_a", "exp_b", "exp_c", "exp_d", "exp_e",
-           "exp_f"]
+           "exp_f", "exp_g"]
 __version__ = "0.2.0"
