@@ -1,13 +1,16 @@
-"""Pytest suite for KFCG: every prediction of tests A, B, C asserted."""
+"""Pytest suite for KFCG: every prediction of Tests A-E asserted here.
+
+run_all.py only computes, prints, and regenerates RESULTS.md; all
+assertions live in this file.
+"""
 
 import numpy as np
 import pytest
 
-from kfcg import test_a, test_b, test_c
+from kfcg import exp_a, exp_b, exp_c, exp_d, exp_e
 from kfcg.spectra import (
+    Ss,
     white,
-    ou_spectrum,
-    add_spectra,
     ghat_approx_identity,
     smoothing_error,
     smoothing_error_trapz,
@@ -18,17 +21,27 @@ from kfcg.spectra import (
 
 @pytest.fixture(scope="module")
 def res_a():
-    return test_a.run_test_a(mc=True)
+    return exp_a.run_test_a(mc=True)
 
 
 @pytest.fixture(scope="module")
 def res_b():
-    return test_b.run_test_b()
+    return exp_b.run_test_b()
 
 
 @pytest.fixture(scope="module")
 def res_c():
-    return test_c.run_test_c(mc=True)
+    return exp_c.run_test_c(mc=True)
+
+
+@pytest.fixture(scope="module")
+def res_d():
+    return exp_d.run_test_d(mc=True)
+
+
+@pytest.fixture(scope="module")
+def res_e():
+    return exp_e.run_test_e()
 
 
 # ------------------------------- spectra -----------------------------------
@@ -44,6 +57,9 @@ def test_quadrature_cross_check():
 # ------------------------------- Test A ------------------------------------
 
 def test_a_exact_inequalities(res_a):
+    """Construction/integrator sanity checks: forced by the monotonicity
+    lemma once S_theta1 >= S_theta2 (see README), asserted so a broken
+    integrator or construction would be caught."""
     base = res_a["base"]
     for row in res_a["rows"]:
         for name, e1 in row["errors"].items():
@@ -58,15 +74,39 @@ def test_a_near_trivial_gap_small_but_positive(res_a):
     assert 1.0 < ratio < 1.02
 
 
-def test_a_mc_ordering_and_agreement(res_a):
+def test_a_worst_case_certified(res_a):
+    """Certified ess inf (h1-h2) > 0 and ess sup (h1/h2) > 1 on [0, 40],
+    with the float values at the extremal frequencies inside the
+    enclosures, and the analytic tail ratio bound below the band sup."""
+    for wc in res_a["worst_case"]:
+        assert wc["gap_lo"] > 0.0, wc
+        assert wc["ratio_lo"] > 1.0, wc
+        assert wc["tail_ratio_bound"] < wc["ratio_lo"], wc
+    # float spot checks against the enclosures
+    wcs = {wc["garbling"]: wc for wc in res_a["worst_case"]}
+    ss0, ss40 = float(Ss(0.0)), float(Ss(40.0))
+    # white rho=0.25: ratio at omega=0 is S1 (Ss+S2) / (S2 (Ss+S1))
+    r0 = 0.75 * (ss0 + 0.5) / (0.5 * (ss0 + 0.75))
+    wc = wcs["white rho=0.25"]
+    assert wc["ratio_lo"] <= r0 <= wc["ratio_hi"]
+    # gap density at omega=40 (where the decreasing gap attains its band
+    # minimum) lies inside the certified ess-inf enclosure
+    g40 = ss40 * ss40 * 0.25 / ((ss40 + 0.5) * (ss40 + 0.75))
+    assert wc["gap_lo"] <= g40 <= wc["gap_hi"]
+
+
+def test_a_mc_agreement_and_pairing(res_a):
+    """MC vs the periodic-grid exact value at 4 SE (no floor), and the
+    paired ordering at 3 SE, for the true filter and the estimated one."""
     mc = res_a["mc"]
     for gname, d in mc["garblings"].items():
-        assert d["mc1"] > d["mc2"], gname
-        for mean, se, exact in (
-            (d["mc1"], d["se1"], d["exact1"]),
-            (d["mc2"], d["se2"], mc["exact2"]),
-        ):
-            assert abs(mean - exact) <= max(4.0 * se, 0.06 * exact), gname
+        assert abs(d["mc1"] - d["discrete1"]) < 4.0 * d["se1"], gname
+        assert abs(d["mc2"] - mc["discrete2"]) < 4.0 * d["se2"], gname
+        assert d["diff_mean"] > 0.0 and d["diff_z"] > 3.0, gname
+        assert d["est_diff_mean"] > 0.0 and d["est_diff_z"] > 3.0, gname
+        # discrete grid value agrees with the continuum quadrature
+        assert abs(d["discrete1"] - d["exact1"]) < 1e-6, gname
+    assert abs(mc["discrete2"] - mc["exact2"]) < 1e-6
 
 
 # ------------------------------- Test B ------------------------------------
@@ -89,51 +129,132 @@ def test_b_flip(res_b):
         assert row["high"]["diff"] > 0.0   # high-frequency g: tau1 worse
 
 
+def test_b_sign_identity():
+    """sign_D_exact agrees with the defining expression's sign on a grid,
+    and flips exactly at omega*."""
+    for tau1, tau2 in exp_b.PAIRS:
+        ws = exp_b.omega_star(tau1, tau2)
+        assert exp_b.sign_D_exact(tau1, tau2, 0.999 * ws) == 1
+        assert exp_b.sign_D_exact(tau1, tau2, 1.001 * ws) == -1
+        assert exp_b.sign_D_exact(tau1, tau2, ws) == 0
+
+
 def test_b_certification(res_b):
     cert = res_b["certification"]
     for p in cert["pairs"]:
         assert p["band_lo_ok"]
         assert p["band_hi_ok"]
-        assert p["bracket_straddles"]
-        assert p["bracket_width_rel"] <= 0.05 + 1e-12
-        lo, hi = p["bracket"]
-        assert lo < p["omega_star"] < hi
+        # interval enclosures agree with the closed-form sign everywhere
+        assert p["sign_agree_lo"] and p["sign_agree_hi"]
+        assert p["sign_checked"] > 0
+        # root certified by endpoint signs (IVT), matching the exact sign
+        root = p["root"]
+        assert root["ok"]
+        assert root["sign_lo"] == 1 and root["sign_hi"] == -1
+        assert root["exact_sign_lo"] == 1 and root["exact_sign_hi"] == -1
+        assert root["lo"] < p["omega_star"] < root["hi"]
     assert cert["positive_control"]["ok"]
 
 
 # ------------------------------- Test C ------------------------------------
 
-def test_c_p2_closed_form(res_c):
+def test_c_p2_closed_forms(res_c):
     assert abs(res_c["P2_closed"] - (-0.5 + np.sqrt(1.25))) < 1e-15
-    assert abs(res_c["P2_closed"] - 0.6180339887498949) < 1e-12
+    assert abs(res_c["P2_closed"] - (np.sqrt(5.0) - 1.0) / 2.0) < 1e-12
+    # Yovits-Jackson: an independent route to the same number
+    assert abs(res_c["yovits_jackson"] - (np.sqrt(5.0) - 1.0) / 2.0) < 1e-9
+    assert abs(res_c["yovits_jackson"] - res_c["P2_closed"]) < 1e-9
 
 
 def test_c_care_ordering(res_c):
     assert res_c["P1_care"] > res_c["P2_closed"]
 
 
-def test_c_mc(res_c):
+def test_c_discrete_targets_converge(res_c):
+    rows = res_c["discrete_convergence"]
+    for key in ("gap_theta2", "gap_theta1"):
+        gaps = [r[key] for r in rows]
+        assert all(g2 < g1 for g1, g2 in zip(gaps, gaps[1:])), (key, gaps)
+        assert gaps[-1] < 2.5e-4, (key, gaps)
+
+
+def test_c_mc_vs_discrete_target(res_c):
     mc = res_c["mc"]
+    assert mc["runs"] >= 20
+    assert abs(mc["mse_theta2"] - mc["target_theta2"]) < 4.0 * mc["se_theta2"]
+    assert abs(mc["mse_theta1"] - mc["target_theta1"]) < 4.0 * mc["se_theta1"]
     assert mc["mse_theta1"] > mc["mse_theta2"]
-    assert abs(mc["mse_theta2"] - res_c["P2_closed"]) <= 0.12 * res_c["P2_closed"]
-    assert abs(mc["mse_theta1"] - res_c["P1_care"]) <= 0.12 * res_c["P1_care"]
 
 
-def test_c_part2_witness(res_c):
-    rows = {r["tau"]: r for r in res_c["part2"]}
-    p1 = rows[1.0]["P_dt5e-4"]
-    assert abs(p1 - 1.0 / 120.0) <= 3e-4
-
-
-def test_c_part2_nonmonotone_and_max(res_c):
-    rows = {r["tau"]: r for r in res_c["part2"]}
-    p1 = rows[1.0]["P_dt5e-4"]
-    for tau, r in rows.items():
-        assert p1 >= r["P_dt5e-4"] - 1e-9
-    assert rows[0.25]["P_dt5e-4"] < p1
-    assert rows[4.0]["P_dt5e-4"] < p1
-
-
-def test_c_part2_dt_agreement(res_c):
+def test_c_part2_closed_form(res_c):
     for r in res_c["part2"]:
-        assert r["dt_abs_diff"] < 1e-6
+        assert r["riccati_converged"]
+        assert r["riccati_minus_closed"] <= 5e-9, r
+        # exact symmetry P(tau) = P(1/tau) of the closed form
+        assert abs(exp_c.P_closed(r["tau"]) - exp_c.P_closed(1.0 / r["tau"])) <= 1e-14
+    assert abs(exp_c.P_closed(1.0) - 1.0 / 120.0) <= 1e-12
+
+
+def test_c_part2_witness_and_shape(res_c):
+    rows = {r["tau"]: r for r in res_c["part2"]}
+    # witness at the tightened tolerance, from the Riccati code check
+    assert abs(rows[1.0]["P_dt5e-4"] - 1.0 / 120.0) <= 1e-9
+    # unique maximum at tau = 1 and non-monotonicity, from the closed form
+    p1 = exp_c.P_closed(1.0)
+    for tau in exp_c.TAUS:
+        if tau != 1.0:
+            assert exp_c.P_closed(tau) < p1
+    assert exp_c.P_closed(0.25) < p1 and exp_c.P_closed(4.0) < p1
+    assert exp_c.P_closed(0.1) < exp_c.P_closed(0.25) < p1  # increasing on (0,1)
+
+
+# ------------------------------- Test D ------------------------------------
+
+def test_d_exact_nonlinear_ordering(res_d):
+    rows = {r["channel"]: r for r in res_d["exact"]}
+    base = rows["theta2 (white 0.5)"]
+    for name, r in rows.items():
+        if name == "theta2 (white 0.5)":
+            continue
+        assert r["P"] > base["P"], name
+        assert r["err_square"] > base["err_square"], name
+        assert r["err_indicator"] > base["err_indicator"], name
+
+
+def test_d_closed_form_values(res_d):
+    rows = {r["channel"]: r for r in res_d["exact"]}
+    base = rows["theta2 (white 0.5)"]
+    # P(theta2) = 1/sqrt(5); err_square = 4P - 2P^2 = 4/sqrt(5) - 2/5
+    assert abs(base["P"] - 1.0 / np.sqrt(5.0)) < 1e-9
+    assert abs(base["err_square"] - (4.0 / np.sqrt(5.0) - 0.4)) < 1e-9
+    # indicator error is a probability variance: in (0, 1/4]
+    assert 0.0 < base["err_indicator"] <= 0.25
+
+
+def test_d_mc_max_path(res_d):
+    """Path-maximum functional: paired ordering.  (Measured margins are
+    large -- z > 10 for every garbling in the reference run -- so the
+    3-SE assertion is honest; see RESULTS.md.)"""
+    for gname, d in res_d["mc_max"]["garblings"].items():
+        assert d["diff_mean"] > 0.0, gname
+        assert d["diff_z"] > 3.0, gname
+
+
+# ------------------------------- Test E ------------------------------------
+
+def test_e_errors_still_ordered(res_e):
+    for row in res_e["battery"]:
+        assert row["diff"] >= -1e-9, row
+
+
+def test_e_band_functional_near_equality(res_e):
+    bg = res_e["band_g"]
+    assert bg["abs_diff"] <= 1e-12
+    assert bg["err1"] < 1e-40 and bg["err2"] < 1e-40
+
+
+def test_e_condition_ii_fails(res_e):
+    # S1 < S2 on the whole band: condition (ii) of Theorem 7.6 is false,
+    # by direct evaluation, while every error above stays ordered.
+    assert res_e["min_S1_minus_S2_on_band"] == pytest.approx(-0.25)
+    assert res_e["min_S1_minus_S2_on_band"] < 0.0
