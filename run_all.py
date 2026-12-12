@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run KFCG Tests A-E end to end, print a compact summary, write
+"""Run KFCG Tests A-F end to end, print a compact summary, write
 results.json, and regenerate RESULTS.md from the computed numbers.
 
 All assertions live in tests/test_kfcg.py; this script only computes,
@@ -15,7 +15,7 @@ from datetime import date
 import numpy
 import scipy
 
-from kfcg import exp_a, exp_b, exp_c, exp_d, exp_e
+from kfcg import exp_a, exp_b, exp_c, exp_d, exp_e, exp_f
 
 
 def f10(x):
@@ -37,6 +37,7 @@ def sci(x):
 def render_results(res):
     meta = res["meta"]
     a, b, c, d, e = res["test_a"], res["test_b"], res["test_c"], res["test_d"], res["test_e"]
+    ft = res["test_f"]
     L = []
     L.append("# KFCG — Results")
     L.append("")
@@ -53,8 +54,8 @@ def render_results(res):
         "quadrature** (the Chapter 7 formula by `scipy.integrate.quad`), "
         "**Monte Carlo**, **certified enclosure** (interval arithmetic with "
         "outward rounding), **CARE** (continuous algebraic Riccati "
-        "equation), **discrete Riccati** (solve_discrete_are), or "
-        "**proved (closed form)**."
+        "equation), **discrete Riccati** (solve_discrete_are), "
+        "**measured** (recorded sensor data), or **proved (closed form)**."
     )
     L.append("")
     L.append(
@@ -501,6 +502,132 @@ def render_results(res):
     L.append("")
     L.append("---")
     L.append("")
+    L.append("## Test F — measured-noise delay stress test")
+    L.append("")
+    L.append(
+        "**This is a measured-noise stress test, not a proof of the "
+        "theorem.** The noise is real recorded sensor data; the rest of "
+        "the setup is controlled so the effect of delay can be scored "
+        "against known truth. It is the empirical cousin of Proposition "
+        "7.11 / Counterexample 7.12: delay degrades filtering, and the "
+        "garbling must be causal."
+    )
+    L.append("")
+    if not ft.get("available"):
+        L.append(
+            "The measured-noise trace is not present in this checkout, "
+            "so Test F did not run. Fetch it (about 50 MB) with "
+            "`python3 -m kfcg.fetch_monado`; see `data/DATA-CARD.md`. "
+            "The numbers below are absent, not zero."
+        )
+        L.append("")
+    else:
+        fd = ft["data"]
+        flt = ft["filter"]
+        L.append(
+            "**Data** *(measured)*: Monado SLAM Datasets (Collabora / TU "
+            "Munich, CC BY 4.0), sequence `MOC13_imustatic` — a Samsung "
+            "Odyssey+ headset sitting still for the whole recording (the "
+            "dataset's Allan-variance sequence), so its gyroscope output "
+            "is sensor noise. Gyro **y** axis, the axis with the largest "
+            f"variance; samples 1,200,000–2,699,999 of "
+            f"`imu0/data.raw.csv` ({fd['n_samples']} samples at the "
+            "nominal 1,000 Hz), extracted by `kfcg/fetch_monado.py` "
+            "(range-request prefix of the archive; the 3.27 GB archive "
+            "is never downloaded). The extracted trace is a local data "
+            "file, not part of the repository; see `data/DATA-CARD.md`."
+        )
+        L.append("")
+        L.append(
+            f"**Noise statistics** *(measured)*: raw mean "
+            f"{fd['raw_mean']:+.5f} rad/s (bias, subtracted before use); "
+            f"variance {fd['variance']:.6e} (rad/s)², std "
+            f"{fd['std']:.5f} rad/s; **lag-1 autocorrelation "
+            f"{fd['lag1']:+.3f}** — strongly coloured, nothing like the "
+            f"white noise of the theory. Its power sits in a narrowband "
+            f"tone near {fd['peak_freq_hz']:.0f} Hz: "
+            f"{fd['band_fractions']['300-450 Hz'] * 100:.1f}% of the "
+            "power is in 300–450 Hz and "
+            f"{fd['band_fractions']['0-1 Hz'] * 100:.2f}% below 1 Hz. "
+            f"Scaled by α = {ft['alpha']:.2f} so Var(α·η) = 1.0, "
+            "matching Var(s) = 1 (SNR 0 dB)."
+        )
+        L.append("")
+        L.append(
+            "**Setup**: simulated OU signal (λ = 1, Var 1, exact "
+            f"discretisation at dt = 1 ms, seed {ft['seed']}) with known "
+            "truth; y = s + α·η; delays d ∈ {0, 1, 5, 20} samples, each "
+            "delayed stream manufactured from the previous one without "
+            "looking ahead (a causal garbling by construction). ONE "
+            "fixed steady-state Kalman filter, designed for the nominal "
+            "white-noise model (gain K = "
+            f"{flt['gain_K']:.6f}), is applied unchanged to every "
+            "stream — the gain is not redesigned per delay, because the "
+            "question is what delay does to a deployed filter. Scores "
+            f"are MSE against the true s on the held-out second half "
+            f"(samples {ft['held_out_start']}–{fd['n_samples'] - 1}), "
+            "the same span for every delay."
+        )
+        L.append("")
+        L.append("| delay d (samples) | delay (ms) | held-out MSE *(measured noise, simulated signal)* |")
+        L.append("|---|---|---|")
+        for dd, m in zip(ft["delays"], ft["mse_list"]):
+            L.append(f"| {dd} | {dd} | {m:.6f} |")
+        L.append("")
+        L.append("Paired differences against d = 0 (SE over 10 s blocks of the held-out span):")
+        L.append("")
+        L.append("| d | MSE(d) − MSE(0) | ± SE |")
+        L.append("|---|---|---|")
+        for p in ft["paired"]:
+            L.append(f"| {p['d']} | {p['diff']:+.6f} | {p['se']:.6f} |")
+        L.append("")
+        L.append(
+            f"**Sanity anchor**: the nominal model's own steady-state "
+            f"error variance is {flt['nominal_P']:.6f}. The measured "
+            f"d = 0 MSE, {ft['mse_list'][0]:.6f}, sits *below* it — the "
+            "gap is expected, and its direction is informative: the "
+            "recorded noise's power is concentrated near 400 Hz, far "
+            "above this filter's bandwidth, and its strong negative "
+            "lag-1 correlation makes successive samples partially "
+            "cancel under the filter's averaging, so coloured noise of "
+            "equal variance is easier for this filter than the white "
+            "noise it was designed against. The level is not the "
+            "prediction; the ordering is."
+        )
+        L.append("")
+        zmin = min(p["diff"] / p["se"] for p in ft["paired"])
+        if ft["strictly_increasing"]:
+            outcome = (
+                "the held-out MSE is **strictly increasing** in d, at "
+                f"every step, and every paired difference is decisive "
+                f"against block variability (smallest margin "
+                f"{zmin:.0f} SE). Proposition 7.11's mechanism — an "
+                "observation delayed is information made stale — "
+                "operates on this measured noise exactly as the theory "
+                "says it should, even though the noise itself satisfies "
+                "none of the theory's Gaussian white assumptions."
+            )
+        else:
+            outcome = (
+                "the held-out MSE is **not** strictly increasing in d "
+                "on this data (see the table; smallest paired margin "
+                f"{zmin:.1f} SE). Real measured noise is not obliged "
+                "to obey the Gaussian theory's prediction, and this "
+                "table — not a tuned version of it — is the stress "
+                "test's result."
+            )
+        L.append(f"**Outcome**: {outcome}")
+        L.append("")
+        L.append(
+            "**Fence**: the measured noise is real, but the signal is "
+            "simulated; this is one gyro axis, from one sequence, "
+            "through one fixed filter design, at one SNR. It is a "
+            "measured-noise stress test, not a proof of Theorem 7.6 or "
+            "Proposition 7.11."
+        )
+        L.append("")
+    L.append("---")
+    L.append("")
     L.append("## What this does not establish")
     L.append("")
     L.append(
@@ -551,6 +678,17 @@ def render_results(res):
         "E are, to our knowledge, the first numerical exercises of the "
         "lemma, of the spectral step, and of the hypothesis boundary "
         "respectively."
+    )
+    L.append(
+        "- **Test F's scope is one sensor, one axis, one filter.** "
+        "The noise is a single recorded gyroscope channel from a "
+        "single stationary recording; the signal is simulated; the "
+        "filter is one fixed nominal design that is never re-tuned. "
+        "Its delay ordering is a stress-test outcome on that data, "
+        "labelled as such in its section — a different sensor, axis "
+        "or noise colour could behave differently, and none of it "
+        "bears on the truth of the theorem, which is what the referee "
+        "pass above is for."
     )
     L.append("")
     L.append("---")
@@ -613,6 +751,14 @@ def main():
     print(f"  (ii) fails: min (S1-S2) on band = "
           f"{res['test_e']['min_S1_minus_S2_on_band']:.2f}; all battery errors "
           f"still ordered; band-g |diff| = {res['test_e']['band_g']['abs_diff']:.2e}")
+
+    try:
+        res["test_f"] = exp_f.run_test_f()
+    except FileNotFoundError:
+        res["test_f"] = {"available": False}
+    print("\nTest F -- measured-noise delay stress test")
+    for line in exp_f.check(res["test_f"]):
+        print(" ", line)
 
     with open("results.json", "w") as fh:
         json.dump(res, fh, indent=1)
