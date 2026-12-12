@@ -51,7 +51,7 @@ the ones that can fail: the Monte Carlo realisations, the exhibited flip,
 the nonlinear functionals, the negative control, and a measured-noise
 stress test.
 
-## The six tests
+## The seven tests
 
 - **Test A — the lemma by construction + certified worst case + Monte
   Carlo** (`kfcg/exp_a.py`, `kfcg/certify.py`). θ2 is white noise
@@ -131,6 +131,25 @@ stress test.
   did. The data trace is not in the repository; fetch it with
   `python3 -m kfcg.fetch_monado` (see `data/DATA-CARD.md`).
 
+- **Test G — measured-noise delay stress test, extended**
+  (`kfcg/exp_g.py`). **A measured-noise stress test, not a proof of
+  the theorem.** Test F's fence named its limits — one axis, four
+  delays — and Test G widens exactly those: all three gyro axes of
+  the same recording and segment (x and z fetched by
+  `python3 -m kfcg.fetch_monado_axes`, which re-extracts the y column
+  and verifies it bit-for-bit against Test F's trace before writing
+  anything), a finer delay ladder d ∈ {0, 1, 2, 3, 5, 8, 13, 21}, and
+  the same fixed nominal filter throughout, never re-tuned per axis
+  or per delay. The three axes are three different noises: y is the
+  tone-dominated outlier (lag-1 ≈ −0.72), x and z are ~50x quieter,
+  weakly coloured (lag-1 ≈ −0.21, −0.05) and broadband. A split-half
+  consistency check scores the y runs on the first half of the span
+  as well (same recording — consistency, not replication), and the
+  empirical MSE(d) curves' *shape* is compared qualitatively against
+  Proposition 7.11's white-noise delay law evaluated at the known
+  parameters — nothing is fitted to the measured-noise data. See
+  RESULTS.md for the outcome on each axis.
+
 ## Running
 
 ```
@@ -141,7 +160,10 @@ python -m pytest tests/ -q    # the assertions
 
 Test F needs its measured-noise trace, which is not committed:
 `python3 -m kfcg.fetch_monado` downloads it (~50 MB, by range-request
-prefix extraction; see `data/DATA-CARD.md`). Without it, Test F is
+prefix extraction; see `data/DATA-CARD.md`). Test G additionally needs
+the x and z traces: `python3 -m kfcg.fetch_monado_axes` downloads the
+same prefix again (~50 MB) and verifies the re-extracted y axis
+bit-for-bit before writing. Without the traces, Tests F and G are
 skipped and Tests A–E are unaffected.
 
 Dependencies: numpy, scipy (pytest for the tests) — see `pyproject.toml`.
